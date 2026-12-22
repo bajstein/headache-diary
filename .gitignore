@@ -1,0 +1,8 @@
+node_modules/
+*.json.bak
+headache-diary-backup-*.json
+my-diary-setup*.json
+*preview.html
+*.xlsx
+*.csv
+*.docx

@@ -1,0 +1,14 @@
+{
+  "name": "headache-diary",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
+    "exceljs": "4.4.0",
+    "jszip": "3.10.2"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
