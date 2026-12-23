@@ -12,7 +12,7 @@ function route() {
   const same = last === location.hash, y = same ? app.querySelector('main')?.scrollTop : 0; last = location.hash; if (p[0] !== 'ask') S.live = false;
   app.replaceChildren(v()); const m = app.querySelector('main'); if (m && y) m.scrollTop = y; if (!same) app.querySelector('h1')?.focus({ preventScroll: true });
 }
-await load(); if (globalThis.__SETUP__ && !db.days.size) { const { merge } = await import('./store.js'); await merge(globalThis.__SETUP__); }
+await load(); if (globalThis.__SETUP__ && !db.days.size) { const { merge, readFile } = await import('./store.js'); await merge(readFile(JSON.stringify(globalThis.__SETUP__))); }
 V.applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', V.applyTheme);
 addEventListener('hashchange', route); route(); const quiet = () => { if (/^(#\/(today|calendar|trends|day)|$)/.test(location.hash)) route(); };
 Y.start(() => { quiet(); Wx.start(quiet); }); Wx.start(quiet); addEventListener('online', () => Wx.start(quiet));
