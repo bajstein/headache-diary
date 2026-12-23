@@ -7,7 +7,7 @@ import { toast } from './ui.js';
 const app = document.getElementById('app'); let last = '';
 function route() {
   const p = location.hash.replace(/^#\//, '').split('/'), okDate = /^\d{4}-\d\d-\d\d$/.test(p[1] || '') && p[1] <= today();
-  const v = { today: V.todayView, missing: V.missingView, calendar: () => V.calendarView(/^\d{4}-\d\d$/.test(p[1] || '') ? p[1] : undefined), trends: V.trendsView, more: V.moreView, export: V.exportView, backup: V.backupView, clue: V.clueView, questions: V.questionsView, meds: V.medsView, midas: V.midasView, use: V.useView, limits: V.limitsView, install: V.installView, drive: V.driveView, drivesetup: V.driveSetupView, connect: () => { const m = V.readLink(location.hash); return V.connectView(m?.url, m?.key); }, day: okDate && (() => V.dayView(p[1])), ask: okDate && (() => askView(p[1], p[2])) }[p[0]] || V.todayView;
+  const v = { today: V.todayView, missing: V.missingView, calendar: () => V.calendarView(/^\d{4}-\d\d$/.test(p[1] || '') ? p[1] : undefined), trends: V.trendsView, more: V.moreView, export: V.exportView, backup: V.backupView, clue: V.clueView, questions: V.questionsView, meds: V.medsView, midas: V.midasView, use: V.useView, limits: V.limitsView, drive: V.driveView, drivesetup: V.driveSetupView, connect: () => V.connectView(p[1] && decodeURIComponent(p[1]), p[2]), day: okDate && (() => V.dayView(p[1])), ask: okDate && (() => askView(p[1], p[2])) }[p[0]] || V.todayView;
   const same = last === location.hash, y = same ? app.querySelector('main')?.scrollTop : 0; last = location.hash; if (p[0] !== 'ask') S.live = false;
   app.replaceChildren(v()); const m = app.querySelector('main'); if (m && y) m.scrollTop = y; if (!same) app.querySelector('h1')?.focus({ preventScroll: true });
 }

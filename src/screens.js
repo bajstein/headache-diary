@@ -1,7 +1,7 @@
 import { db, saveDay, clearDay, saveAttack, saveSettings, merge, readFile, savePeriods, setLastBackup } from './store.js';
 import * as M from './model.js';
 import * as X from './export.js';
-import { h, ic, ribbon, legend, columns, choice, toast, guard, plural, download, share, isIOS, installed } from './ui.js';
+import { h, ic, ribbon, legend, columns, choice, toast, guard, plural, download, share } from './ui.js';
 import { startDay, editOne, addAttack, editAttack, endAttack, noPain, limitNotes } from './ask.js';
 import * as Y from './sync.js';
 import SCRIPT from '../google-backup/Code.gs';
@@ -17,29 +17,13 @@ const KIND = { M: 'Migraine', H: 'Background headache', N: 'No pain' };
 const kindLegend = () => legend([['kM', 'Migraine'], ['kH', 'Background headache'], ['lost1', 'Half day lost'], ['lost2', 'Full day lost'], ...(db.settings.period ? [['per', 'Period']] : [])]);
 const refresh = () => dispatchEvent(new Event('hashchange'));
 
-// ---------- Installing
-let installEvent = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (/^(#\/today)?$/.test(location.hash)) refresh(); });
-addEventListener('appinstalled', () => { installEvent = null; toast('Installed. Open it from your home screen.'); refresh(); });
-const phone = () => isIOS || /Android/.test(navigator.userAgent);
-function installCard() {
-  if (!db.kept || installed() || !phone()) return null;
-  if (isIOS) return h('div.warn', h('p', h('b', 'Add this to your Home Screen before you start')), h('p', 'On an iPhone the Home Screen app keeps its own diary. Anything you enter in this browser tab won’t be in it.'), h('a', { href: '#/install' }, 'Show me how'));
-  return h('a.row', { href: '#/install' }, h('span', 'Add to your home screen'), ic('next'));
-}
-export function installView() {
-  const ios = [['Tap the Share button', 'In Chrome it’s at the right-hand end of the address bar. In Safari it’s at the bottom of the screen, or inside the “…” menu.'], ['Choose “Add to Home Screen”', 'Scroll down the list if you can’t see it. If it still isn’t there, open this page in Safari and try again.'], ['Tap Add, then open it from the Home Screen', 'Use that icon from now on. Load your setup file there, not in this tab.']];
-  const and = [['Open Chrome’s menu', 'It’s the three dots at the top right of Chrome, not in this page.'], ['Choose “Add to Home screen”, then “Install”', 'On some phones it just says “Install app”.'], ['Open it from the home screen', 'Anything you have already entered here will be there too.']];
-  const list = x => h('ol.steps', x.map(([a, b]) => h('li', h('b', a), h('p', b))));
-  return sub('Add to your home screen', '#/today', installed() && h('p.lead', 'Already done. You’re in the installed app.'), !installed() && installEvent && h('button.primary', { type: 'button', onclick: async () => { const e = installEvent; installEvent = null; await e.prompt(); refresh(); } }, 'Install now'), isIOS ? [h('h2', 'On this iPhone'), list(ios)] : [h('h2', 'On Android'), list(and), h('h2', 'On iPhone'), list(ios)]);
-}
 // ---------- Today
 export function todayView() {
   const t = today(), r = db.days.get(t), miss = M.missingDays(db), open = M.openAttack(db), days = Array.from({ length: 14 }, (_, i) => addDays(t, i - 13)), empty = !db.days.size;
   const answered = r?.pain != null; let m30 = 0, h30 = 0, t30 = 0; for (let i = 0; i < 30; i++) { const k = M.kindOf(db, addDays(t, -i)); if (k) t30++; if (k === 'M') m30++; if (k === 'H') h30++; }
   return page('today', fmtDay(t),
     !db.kept && h('p.warn', 'This is a preview copy. Anything you enter here is lost when you close it.'),
-    installCard(), backupNudge(),
+    backupNudge(),
     h('div.wide', ribbon(days, { height: 118, pick: d => go(`#/day/${d}`), label: 'Pain over the last 14 days' })),
     open && h('div.open', h('p', h('b', `Attack since ${fmtMoment(open.start)}`), h('br'), `${cap(fmtDuration(Math.max(0, Date.now() - open.start)))} so far`), h('button', { type: 'button', onclick: () => endAttack(open) }, 'It has ended')),
     h('button.primary.huge', { type: 'button', onclick: () => answered && r.done ? go(`#/day/${t}`) : startDay(t) }, answered ? r.done ? 'See today’s answers' : 'Carry on with today' : 'Answer today’s questions'),
@@ -191,16 +175,11 @@ function backupNudge() {
   const mine = [...db.days.values()].filter(r => r.src !== 'n1').length;
   return !db.sync && mine >= 3 && !(db.lastBackup > Date.now() - 7 * 864e5) && h('p.warn', 'Your answers are only on this phone. ', h('a', { href: '#/drive' }, 'Back up to Google Drive'));
 }
-export function readLink(t) { const m = t.trim().match(/#\/connect\/(.+)\/([0-9a-f]{40,})\/?$/i); if (!m) return null; try { return { url: decodeURIComponent(m[1]), key: m[2] }; } catch { return null; } }
-function pasteLink() {
-  let v = ''; return h('div', h('label.field', h('span', 'Paste the link from your sheet’s Connect tab'), h('input', { type: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', oninput: e => { v = e.target.value; } })),
-    h('button.primary', { type: 'button', onclick: () => { const m = readLink(v); if (!m) return toast('That isn’t the whole link. In the sheet, copy it from the cell that says “Connect this phone”.'); location.hash = `#/connect/${encodeURIComponent(m.url)}/${m.key}`; } }, 'Connect'));
-}
 const copy = async (text, done) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { throw new Error('Your browser would not copy it. Press and hold the text to copy it instead.'); } };
 const scriptText = () => SCRIPT.replace('__APP__', location.origin + location.pathname);
 export function driveView() {
   const box = h('div');
-  const draw = () => { if (!db.kept) return box.replaceChildren(h('p', 'This isn’t available in the preview. It works in the installed app.')); if (!db.sync) return box.replaceChildren(h('p', 'Every answer is copied to a private Google Sheet in your own Drive. You can open it like any spreadsheet, and use it to restore everything on a new phone.'), h('p.note', 'It takes about ten minutes, once, on a computer. The script can only open the one sheet you create, not the rest of your Drive.'), h('a.row', { href: '#/drivesetup' }, h('span', 'Show me the steps'), ic('next')), h('h2', 'Already have a connect link?'), pasteLink());
+  const draw = () => { if (!db.kept) return box.replaceChildren(h('p', 'This isn’t available in the preview. It works in the installed app.')); if (!db.sync) return box.replaceChildren(h('p', 'Every answer is copied to a private Google Sheet in your own Drive. You can open it like any spreadsheet, and use it to restore everything on a new phone.'), h('p.note', 'It takes about ten minutes, once, on a computer. The script can only open the one sheet you create, not the rest of your Drive.'), h('a.row', { href: '#/drivesetup' }, h('span', 'Show me the steps'), ic('next')));
     const st = Y.status(); box.replaceChildren(h('p.lead', st.title), h('p' + (st.bad ? '.warn' : '.note'), st.text), h('button.primary', { type: 'button', disabled: Y.busy(), onclick: () => Y.syncNow(true) }, Y.busy() ? 'Syncing…' : 'Sync now'), h('button.quiet.full', { type: 'button', onclick: async () => { const was = db.sync; await Y.disconnect(); draw(); toast('Drive backup turned off on this phone', async () => { await Y.connect(was.url, was.key); }); } }, 'Turn off on this phone'), h('p.note.end', 'Turning it off leaves the sheet and everything in it as it is.')); };
   draw(); Y.watch(draw, box); return sub('Google Drive backup', '#/more', box);
 }
@@ -212,12 +191,10 @@ export function driveSetupView() {
     li('Run it once', h('p', 'Next to Run, check that “setup” is chosen, then press Run. Google asks for permission. Because this is your own script and not a published app, it says the app isn’t verified: choose Advanced, then “Go to Untitled project”, then Allow.')),
     li('Give it an address', h('p', 'Choose Deploy, then New deployment. Next to “Select type”, press the cog and choose Web app. Set “Execute as” to Me and “Who has access” to Anyone, then press Deploy and copy the web app URL.'), h('p.note', '“Anyone” lets your phone reach it without signing in. Requests without your secret key are refused.')),
     li('Paste the address', h('p', 'Back in the sheet, open the Connect tab and paste the URL into the yellow cell.')),
-    li('Connect your phone', h('p', 'On your phone, open the same sheet in Google Sheets, go to the Connect tab and tap “Connect this phone”.'), h('p.note', 'On an iPhone, the page that opens will give you a link to paste into the Home Screen app.'))), h('p.note', 'One sheet is for one person’s diary. Two people need a sheet each, or their entries will mix.'), h('p.note', 'Keep the sheet private. Anyone who can open its Connect tab can read your diary.'));
+    li('Connect your phone', h('p', 'On your phone, open the same sheet in Google Sheets, go to the Connect tab and tap “Connect this phone”.'))), h('p.note', 'Keep the sheet private. Anyone who can open its Connect tab can read your diary.'));
 }
 export function connectView(url, key) {
-  const link = location.href, box = h('div', h('p', 'Checking the connection…')); history.replaceState(null, '', '#/connect');
-  // On an iPhone the link opens in the browser, which can't reach the Home Screen app's diary.
-  if (url && isIOS && !installed()) return sub('Connect', '#/drive', h('p.lead', 'One more step on iPhone'), h('p', 'Links open in the browser, but your diary is in the Home Screen app. Copy the link, then paste it there.'), h('button.primary', { type: 'button', onclick: () => guard(() => copy(link, 'Link copied')) }, 'Copy the link'), h('ol.steps', h('li', h('p', 'Open Headache diary from your Home Screen.')), h('li', h('p', 'Go to More, then Google Drive backup.')), h('li', h('p', 'Paste the link and tap Connect.'))));
+  const box = h('div', h('p', 'Checking the connection…')); history.replaceState(null, '', '#/connect');
   if (!url) return sub('Connect', '#/drive', h('p', 'Open the Connect tab in your Google Sheet and tap the link there.'));
   Y.connect(url, key, n => box.replaceChildren(h('p', n))).then(r => { applyTheme(); box.replaceChildren(h('p.lead', 'Connected'), h('p', `${r.pulled ? `${plural(r.pulled, 'record')} brought in from your sheet. ` : ''}${r.pushed ? `${plural(r.pushed, 'record')} copied to your sheet.` : ''}`), h('p', 'From now on, each answer is copied automatically when you have signal.'), h('a.row', { href: '#/today' }, h('span', 'Go to today'), ic('next'))); }).catch(e => box.replaceChildren(h('p.lead', 'Not connected'), h('p.warn', e.message), h('a.row', { href: '#/drivesetup' }, h('span', 'Check the steps'), ic('next'))));
   return sub('Connect', '#/drive', box);
@@ -230,14 +207,14 @@ export function applyTheme() { const t = db.settings.theme, dark = t === 'dim' |
 const busy = async (b, f) => { const l = b.textContent; b.disabled = true; b.textContent = 'Working…'; await guard(f); b.disabled = false; b.textContent = l; };
 export function exportView() {
   const stamp = today(), years = X.diaryYears(); let y = years[0]; const has = db.days.size > 0;
-  const pair = (make, name) => h('div.pair', h('button.primary', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => { if (await download(await make(), name()) === 'saved') toast(`${name()} saved to your downloads`); }) }, isIOS ? 'Save or share' : 'Download'), !isIOS && navigator.canShare && h('button.quiet', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => share(await make(), name())) }, 'Share'));
+  const pair = (make, name) => h('div.pair', h('button.primary', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => { await download(await make(), name()); toast(`${name()} saved to your downloads`); }) }, 'Download'), navigator.canShare && h('button.quiet', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => share(await make(), name())) }, 'Share'));
   return sub('Export', '#/more', !has && h('p', 'There is nothing to export yet.'), h('h2', 'Excel workbook'), h('p.note', 'Daily answers, monthly totals, attacks, medicines and MIDAS, each on its own sheet.'), pair(X.excel, () => `Headache diary ${stamp}.xlsx`), h('h2', 'CSV file'), h('p.note', 'One row for each day.'), pair(async () => X.csv(), () => `Headache diary ${stamp}.csv`),
     h('h2', 'Clinic diary'), db.template && years.length ? [h('p.note', 'Your clinic’s own form, filled in: M or H, the worst pain score, X for painkillers and P for the first day of your period.'), h('label.select', h('span', 'Year'), h('select', { onchange: e => { y = e.target.value; } }, years.map(v => h('option', { value: v }, v)))), pair(() => X.clinicDiary(y), () => `Headache diary for clinic ${y}.docx`)] : h('p.note', 'Load your setup file first. It contains the clinic’s form.'));
 }
 const pickFile = (accept, f) => h('label.primary.file', h('span', 'Choose a file'), h('input', { type: 'file', accept, onchange: async e => { const x = e.target.files[0]; e.target.value = ''; if (x) await guard(() => f(x)); } }));
 export function backupView() {
   const out = h('div'); return sub('Backup file', '#/more', h('h2', 'Save a backup'), h('p.note', 'One file with everything: your days, attacks, medicines and settings. Keep it somewhere other than this phone.'),
-    h('div.pair', ...[[isIOS ? 'Save or share' : 'Download', download, 'primary'], !isIOS && navigator.canShare && ['Share', share, 'quiet']].filter(Boolean).map(([l, f, c]) => h('button.' + c, { type: 'button', onclick: e => busy(e.currentTarget, async () => { const r = await f(X.backupBlob(), `headache-diary-backup-${today()}.json`); if (r === 'cancelled') return; await setLastBackup(); if (r !== 'waiting') toast('Backup saved'); }) }, l))),
+    h('div.pair', ...[['Download', download, 'primary'], navigator.canShare && ['Share', share, 'quiet']].filter(Boolean).map(([l, f, c]) => h('button.' + c, { type: 'button', onclick: e => busy(e.currentTarget, async () => { await f(X.backupBlob(), `headache-diary-backup-${today()}.json`); await setLastBackup(); toast('Backup saved'); }) }, l))),
     h('h2', 'Load a backup or imported history'), h('p.note', 'This adds to what is here. If a day is in both, the version changed most recently is kept, and imported N1 days never replace your own answers.'),
     pickFile('.json,application/json', async f => { const o = readFile(await f.text()), ds = o.days.map(d => d.date).sort(); out.replaceChildren(h('div.open', h('p', h('b', `${plural(o.days.length, 'day')} found`), ds.length ? `, ${fmtDay(ds[0], { short: true, year: true })} to ${fmtDay(ds.at(-1), { short: true, year: true })}.` : '.'), h('button', { type: 'button', onclick: () => guard(async () => { const r = await merge(o); applyTheme(); out.replaceChildren(h('p', `Done. ${plural(r.added, 'day')} added${r.changed ? ` and ${r.changed} updated` : ''}.`), h('a.row', { href: '#/calendar' }, h('span', 'See your calendar'), ic('next'))); }) }, 'Add them'))); }), out);
 }

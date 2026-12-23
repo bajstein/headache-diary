@@ -80,21 +80,10 @@ export const choice = (opts, val, set, { multi, cls = '' } = {}) => {
   const draw = () => box.replaceChildren(...opts.map(([v, l, dis]) => { const on = multi ? (val || []).includes(v) : val === v; return h('button.opt' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': String(on), disabled: dis, onclick: () => { val = multi ? (on ? val.filter(x => x !== v) : [...(val || []), v]) : (on && !multi ? null : v); set(val); draw(); } }, l); }));
   draw(); return box;
 };
-// What kind of phone this is, and whether we are running as an installed app or in a browser tab.
-export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-export const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const saveAs = (blob, name) => { const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
-export const share = async (blob, name) => {
+export const download = async (blob, name) => {
   const file = new File([blob], name, { type: blob.type });
-  if (!navigator.canShare?.({ files: [file] })) return saveAs(blob, name), 'saved';
-  try { await navigator.share({ files: [file] }); return 'shared'; }
-  catch (e) {
-    if (e.name === 'AbortError') return 'cancelled';
-    // Making the file took longer than the phone allows after a tap, so ask for one more tap.
-    if (e.name === 'NotAllowedError') { toast(`${name} is ready`, () => navigator.share({ files: [file] }).catch(() => {}), 'Save it'); return 'waiting'; }
-    throw new Error('Your phone would not share that file. Use Download instead.');
-  }
+  const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return file;
 };
-// iPhones save files through the share sheet ("Save to Files"), because an installed web app has no downloads folder.
-export const download = async (blob, name) => isIOS ? share(blob, name) : (saveAs(blob, name), 'saved');
+export const share = async (blob, name) => { const file = new File([blob], name, { type: blob.type }); if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); } catch (e) { if (e.name !== 'AbortError') throw new Error('Your phone would not share that file. Use Download instead.'); } } else await download(blob, name); };
 export { hoursOf, dow, DOW, fmtMonth };
