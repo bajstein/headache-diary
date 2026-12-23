@@ -12,6 +12,10 @@ A private daily headache and migraine diary that runs in the browser and can be 
 | `src/` | The code it is built from |
 | `google-backup/Code.gs` | The script for the optional Google Sheet backup |
 
+## Weather
+
+If you add a town, the app fetches daily weather from [Open-Meteo](https://open-meteo.com/) (data under CC BY 4.0). It sends a rough position and dates, and nothing about your health. Using the phone's location is optional and off by default.
+
 ## Turning on the web page
 
 Go to Settings, then Pages. Under "Build and deployment", choose "Deploy from a branch", then branch `main` and folder `/docs`, and save.

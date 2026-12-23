@@ -2,7 +2,10 @@ import { build } from 'esbuild'; import fs from 'node:fs'; import crypto from 'n
 const out = process.env.OUT || 'docs'; fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out);
 const font = 'node_modules/@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2';
 const common = { loader: { '.gs': 'text' }, bundle: true, format: 'esm', target: 'es2022', minify: true, logLevel: 'warning' };
-await build({ ...common, entryPoints: ['src/app.js'], outdir: out, splitting: true, chunkNames: 'lib-[name]-[hash]' });
+await build({ ...common, entryPoints: ['src/app.js', 'src/screens.js', 'src/ask.js'], outdir: out, splitting: true, chunkNames: 'lib-[name]-[hash]' });
+// The two big libraries keep one file name between builds, so an update never has to upload them again.
+const FIXED = { 'exceljs.min': 'AFWAE2IC', 'jszip.min': 'TL22SYE4' };
+for (const f of fs.readdirSync(out)) for (const [n, id] of Object.entries(FIXED)) if (f.startsWith(`lib-${n}-`)) { const to = `lib-${n}-${id}.js`; fs.renameSync(`${out}/${f}`, `${out}/${to}`); for (const g of fs.readdirSync(out)) if (g.endsWith('.js')) { const t = fs.readFileSync(`${out}/${g}`, 'utf8'); if (t.includes(f)) fs.writeFileSync(`${out}/${g}`, t.replaceAll(f, to)); } }
 const css = (await build({ entryPoints: ['src/style.css'], minify: true, write: false, bundle: true, external: ['font.woff2'], logLevel: 'warning' })).outputFiles[0].text;
 fs.writeFileSync(`${out}/style.css`, css); fs.copyFileSync(font, `${out}/font.woff2`);
 fs.copyFileSync('src/index.html', `${out}/index.html`); for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable.png']) fs.copyFileSync(`src/${f}`, `${out}/${f}`);

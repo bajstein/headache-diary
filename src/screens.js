@@ -1,9 +1,10 @@
 import { db, saveDay, clearDay, saveAttack, saveSettings, merge, readFile, savePeriods, setLastBackup } from './store.js';
 import * as M from './model.js';
 import * as X from './export.js';
-import { h, ic, ribbon, legend, columns, choice, toast, guard, plural, download, share } from './ui.js';
+import { h, ic, ribbon, legend, columns, choice, toast, guard, plural, download, share, isIOS, installed } from './ui.js';
 import { startDay, editOne, addAttack, editAttack, endAttack, noPain, limitNotes } from './ask.js';
 import * as Y from './sync.js';
+import * as Wx from './weather.js';
 import SCRIPT from '../google-backup/Code.gs';
 import { addDays, diffDays, today, fmtDay, fmtMonth, fmtMoment, fmtDuration, relDay, daysInMonth, addMonths, dow, pad, ukParts, HOUR, MONTHS } from './time.js';
 
@@ -17,13 +18,29 @@ const KIND = { M: 'Migraine', H: 'Background headache', N: 'No pain' };
 const kindLegend = () => legend([['kM', 'Migraine'], ['kH', 'Background headache'], ['lost1', 'Half day lost'], ['lost2', 'Full day lost'], ...(db.settings.period ? [['per', 'Period']] : [])]);
 const refresh = () => dispatchEvent(new Event('hashchange'));
 
+// ---------- Installing
+let installEvent = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (/^(#\/today)?$/.test(location.hash)) refresh(); });
+addEventListener('appinstalled', () => { installEvent = null; toast('Installed. Open it from your home screen.'); refresh(); });
+const phone = () => isIOS || /Android/.test(navigator.userAgent);
+function installCard() {
+  if (!db.kept || installed() || !phone()) return null;
+  if (isIOS) return h('div.warn', h('p', h('b', 'Add this to your Home Screen before you start')), h('p', 'On an iPhone the Home Screen app keeps its own diary. Anything you enter in this browser tab won’t be in it.'), h('a', { href: '#/install' }, 'Show me how'));
+  return h('a.row', { href: '#/install' }, h('span', 'Add to your home screen'), ic('next'));
+}
+export function installView() {
+  const ios = [['Tap the Share button', 'In Chrome it’s at the right-hand end of the address bar. In Safari it’s at the bottom of the screen, or inside the “…” menu.'], ['Choose “Add to Home Screen”', 'Scroll down the list if you can’t see it. If it still isn’t there, open this page in Safari and try again.'], ['Tap Add, then open it from the Home Screen', 'Use that icon from now on. Load your setup file there, not in this tab.']];
+  const and = [['Open Chrome’s menu', 'It’s the three dots at the top right of Chrome, not in this page.'], ['Choose “Add to Home screen”, then “Install”', 'On some phones it just says “Install app”.'], ['Open it from the home screen', 'Anything you have already entered here will be there too.']];
+  const list = x => h('ol.steps', x.map(([a, b]) => h('li', h('b', a), h('p', b))));
+  return sub('Add to your home screen', '#/today', installed() && h('p.lead', 'Already done. You’re in the installed app.'), !installed() && installEvent && h('button.primary', { type: 'button', onclick: async () => { const e = installEvent; installEvent = null; await e.prompt(); refresh(); } }, 'Install now'), isIOS ? [h('h2', 'On this iPhone'), list(ios)] : [h('h2', 'On Android'), list(and), h('h2', 'On iPhone'), list(ios)]);
+}
 // ---------- Today
 export function todayView() {
   const t = today(), r = db.days.get(t), miss = M.missingDays(db), open = M.openAttack(db), days = Array.from({ length: 14 }, (_, i) => addDays(t, i - 13)), empty = !db.days.size;
   const answered = r?.pain != null; let m30 = 0, h30 = 0, t30 = 0; for (let i = 0; i < 30; i++) { const k = M.kindOf(db, addDays(t, -i)); if (k) t30++; if (k === 'M') m30++; if (k === 'H') h30++; }
   return page('today', fmtDay(t),
     !db.kept && h('p.warn', 'This is a preview copy. Anything you enter here is lost when you close it.'),
-    backupNudge(),
+    installCard(), backupNudge(),
     h('div.wide', ribbon(days, { height: 118, pick: d => go(`#/day/${d}`), label: 'Pain over the last 14 days' })),
     open && h('div.open', h('p', h('b', `Attack since ${fmtMoment(open.start)}`), h('br'), `${cap(fmtDuration(Math.max(0, Date.now() - open.start)))} so far`), h('button', { type: 'button', onclick: () => endAttack(open) }, 'It has ended')),
     h('button.primary.huge', { type: 'button', onclick: () => answered && r.done ? go(`#/day/${t}`) : startDay(t) }, answered ? r.done ? 'See today’s answers' : 'Carry on with today' : 'Answer today’s questions'),
@@ -116,6 +133,7 @@ const sd = x => fmtDay(x, { short: true }), step = h('div.daynav', h('button.lin
     for (const g of M.GROUPS) if (db.settings.groups[g.id] || r.x?.[g.id]) { const v = r.x?.[g.id], txt = v && g.items.filter(i => v[i.id] != null).map(i => { const o = x => i.opts.find(y => y[0] === x)?.[1].toLowerCase(); return i.multi ? (v[i.id].map(o).join(', ') || (g.items.length === 1 ? 'none' : '')) : `${i.label.toLowerCase()} ${o(v[i.id])}`; }).filter(Boolean).join('; '); body.push(row(g.name, txt ? txt[0].toUpperCase() + txt.slice(1) : 'Skipped', edit('x_' + g.id))); }
     body.push(row('Note', r.note || 'None', edit('note')));
   }
+  if (Wx.places().length && (k || r || db.weather[d])) body.push(row('Weather', wxLine(d) || (Wx.state.busy ? 'Fetching…' : 'Not fetched yet'), () => go(`#/place/${d}`)));
   return sub(fmtDay(d), from, step, body);
 }
 // ---------- Trends
@@ -141,7 +159,7 @@ export function trendsView() {
     h('a.row', { href: '#/use' }, h('span', 'Medication use and limits'), ic('next')),
     medPick && h('div', h('label.select', h('span', 'Medicine'), h('select', { onchange: e => { medPick = e.target.value; refresh(); } }, opts.map(([id, x]) => h('option', { value: id, selected: id === medPick }, x.label)))), box),
     db.settings.period && c.cycles >= 6 && columns({ title: 'Migraine around your period', note: `Share of days with migraine, across ${c.cycles} periods. Day 1 is the first day of bleeding.`, data: c.rows.map(r => ({ label: r.offset < 0 ? `${-r.offset} ${r.offset === -1 ? 'day' : 'days'} before` : `Day ${r.offset + 1}`, labelHead: 'Day', tick: r.offset < 0 ? String(r.offset) : r.offset % 2 === 0 ? String(r.offset + 1) : '', v: pct(r.share), extra: `${r.m} of ${r.n}` })), series: [{ key: 'v', name: 'Days with migraine', cls: 'kM' }], asPct: true, max: 100, ref: { value: pct(c.baseline), label: `${pct(c.baseline)}% of all your recorded days had migraine` }, height: 150 }),
-    factors());
+    weatherSection(), factors());
 }
 function treatments(st, many) {
   const W = 340, L = 26, slot = (W - L) / st.length, rows = new Map();
@@ -169,17 +187,53 @@ function factors() {
     wait.length > 0 && h('details', h('summary', 'Not enough days yet'), h('dl', wait.map(r => [h('dt', r.label), h('dd', `${r.withN} with, ${r.withoutN} without`)]))),
     h('details', h('summary', 'How this is worked out'), h('p.note', 'Each factor is compared with Fisher’s exact test, and the bar for “more” or “fewer attacks” is raised to allow for testing many factors at once. A link isn’t proof of a cause: tiredness, yawning or neck pain can be the first part of an attack.')));
 }
+// ---------- Weather
+const wv = (m, v) => `${m.dp ? v.toFixed(m.dp) : Math.round(v)}${m.unit}`;
+const wxLine = d => { const w = db.weather[d]; if (!w) return null; const v = w.v; return `${Math.round(v[0])}°C, humidity ${Math.round(v[2])}%, pressure ${Math.round(v[4])} hPa changing by ${Math.round(v[5])}, gusts ${Math.round(v[8])} mph. ${w.n}`; };
+function townSearch(onpick) {
+  let q = ''; const out = h('div'), find = () => guard(async () => { if (q.trim().length < 2) throw new Error('Type a town first'); const r = await Wx.search(q.trim()); out.replaceChildren(...(r.length ? r.map(t => row(t.name, t.area, () => onpick(t))) : [h('p.note', 'No town found with that name. Try a larger one nearby.')])); });
+  return h('div', h('label.field', h('span', 'Town'), h('input', { type: 'text', autocomplete: 'off', enterkeyhint: 'search', oninput: e => { q = e.target.value; }, onkeydown: e => e.key === 'Enter' && find() })), h('button.quiet.full', { type: 'button', onclick: find }, 'Find it'), out);
+}
+export function weatherView() {
+  const box = h('div'), st = h('div'); let adding = null;
+  const total = () => [...db.days.keys()].filter(d => M.kindOf(db, d)).length, have = () => [...db.days.keys()].filter(d => M.kindOf(db, d) && db.weather[d]).length;
+  const run = () => guard(async () => { status('Fetching…'); await Wx.update((a, b) => status(`Fetching… ${a.toLocaleString('en-GB')} of ${b.toLocaleString('en-GB')} days`)); status(); });
+  const status = msg => st.replaceChildren(h('p' + (Wx.state.error && !msg ? '.warn' : ''), msg || Wx.state.error || (Wx.places().length ? `Weather filled in for ${have().toLocaleString('en-GB')} of ${plural(total(), 'recorded day')}.` : 'Add a town to begin.')), ...(Wx.places().length && !msg ? [h('button.quiet.full', { type: 'button', onclick: run }, 'Update now')] : []));
+  const savePlaces = async p => { db.settings.places = p; await saveSettings(); draw(); run(); };
+  const draw = () => { const p = Wx.places(); box.replaceChildren(h('h2', 'Where you’ve lived'), ...p.map((x, i) => h('div.gap', h('span', x.name, h('small', i ? `From ${fmtDay(x.from, { short: true, year: true })}` : p[1] ? `Until ${fmtDay(addDays(p[1].from, -1), { short: true, year: true })}` : 'All dates')), h('button', { type: 'button', 'aria-label': `Remove ${x.name}`, onclick: () => { const was = db.settings.places; savePlaces(p.filter(y => y !== x)); toast(`${x.name} removed`, () => savePlaces(was)); } }, 'Remove'))),
+      adding ? h('div', p.length > 0 && h('label.field', h('span', 'Living there from'), h('input', { type: 'date', max: today(), value: adding.from, onchange: e => { adding.from = e.target.value || adding.from; } })), townSearch(t => { const from = p.length ? adding.from : '2000-01-01'; adding = null; savePlaces([...p.filter(y => y.from !== from), { name: t.name, lat: t.lat, lon: t.lon, from }]); })) : h('button.link', { type: 'button', onclick: () => { adding = { from: today() }; draw(); } }, p.length ? 'I’ve moved, add a town' : 'Add a town'),
+      h('h2', 'When you’re away'), h('label.switch', h('span', 'Use my phone’s location'), h('input', { type: 'checkbox', checked: db.settings.useLocation, onchange: e => { const el = e.target; guard(async () => { if (el.checked) { db.settings.useLocation = true; try { const l = await Wx.noteLocation(true); toast(l ? `Got it: ${l.name}` : 'Location is on'); } catch (x) { db.settings.useLocation = false; el.checked = false; throw x; } } else db.settings.useLocation = false; await saveSettings(); run(); }); } })),
+      h('p.note', 'Checked once a day, when you open the app. If you’re more than 20 km from home, that day gets the weather for where you are, to within about 10 km. A web app can’t check in the background, so for a day you didn’t open it, set the town on that day’s page.')); };
+  draw(); status(); return sub('Weather', '#/more', h('p', 'Each day’s weather is added automatically, so you can see whether it goes with your attacks.'), st, box, h('p.note.end', 'Weather data by ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo.com'), '. It’s sent a rough position and dates, and nothing about your health.'));
+}
+export function placeView(d) {
+  const r = db.days.get(d) || { date: d, src: 'app' }, home = Wx.homeOn(d), set = loc => guard(async () => { const n = { ...r }; if (loc) n.loc = { ...loc, chosen: true }; else delete n.loc; await saveDay(n); go(`#/day/${d}`); Wx.update(refresh); });
+  return sub('Where were you?', `#/day/${d}`, h('p', `${fmtDay(d)} is using the weather for ${Wx.placeOn(d)?.name || 'nowhere yet'}.`), r.loc && home && h('button.quiet.full', { type: 'button', onclick: () => set(null) }, `Use ${home.name} instead`), townSearch(t => set({ name: t.name, lat: t.lat, lon: t.lon })));
+}
+function weatherSection() {
+  if (!Wx.places().length) return h('section', h('h2', 'Weather and your attacks'), h('a.row', { href: '#/weather' }, h('span', 'Add your town to compare the weather'), ic('next')));
+  const t = M.weatherTable(db, Wx.METRICS); if (!t.items.length) return h('section', h('h2', 'Weather and your attacks'), h('p', Wx.state.busy ? 'Fetching the weather for your past days…' : `This needs at least ${M.MIN_WEATHER} days with weather. There are ${t.n} so far.`));
+  const item = m => { const up = m.z > 0; return h('div.factor', h('p', h('b', m.name), h('span' + (m.stands ? '.stand' : ''), m.stands ? up ? 'More when higher' : 'Fewer when higher' : 'Could be chance')), h('div.thirds', m.groups.map((g, i) => h('div', h('i' + (m.stands ? '.kM' : '.base'), { style: `height:${Math.max(3, g.share * 64)}px` }), h('b', `${Math.round(g.share * 100)}%`), h('small', i === 0 ? `under ${wv(m, m.lo)}` : i === 1 ? `up to ${wv(m, m.hi)}` : `${wv(m, m.hi)} or more`))))); };
+  const yes = t.items.filter(m => m.stands), no = t.items.filter(m => !m.stands);
+  return h('section', h('h2', 'Weather and your attacks'), h('p.note', `How often a migraine started that day, when each reading was low, middling or high. From ${t.n.toLocaleString('en-GB')} days that didn’t begin mid-migraine.`), yes.length ? yes.map(item) : h('p', 'Nothing in the weather stands out so far.'), no.length > 0 && h('details', h('summary', `${yes.length ? 'The others' : 'See the readings'} (${no.length})`), no.map(item)),
+    h('details', h('summary', 'How this is worked out'), h('p.note', 'Days are split into three equal groups by each reading. A rank test (Mann-Whitney) compares days when a migraine started with days when none did, and the bar for calling something a link is raised to allow for testing nine readings. Weather readings move together and with the seasons, so a link doesn’t show which one matters, or that it’s the cause.')));
+}
 // ---------- Google Drive
 function backupNudge() {
   if (!db.kept || Y.trouble()) return db.kept && h('p.warn', Y.trouble(), ' ', h('a', { href: '#/drive' }, 'See why'));
   const mine = [...db.days.values()].filter(r => r.src !== 'n1').length;
   return !db.sync && mine >= 3 && !(db.lastBackup > Date.now() - 7 * 864e5) && h('p.warn', 'Your answers are only on this phone. ', h('a', { href: '#/drive' }, 'Back up to Google Drive'));
 }
+export function readLink(t) { const m = t.trim().match(/#\/connect\/(.+)\/([0-9a-f]{40,})\/?$/i); if (!m) return null; try { return { url: decodeURIComponent(m[1]), key: m[2] }; } catch { return null; } }
+function pasteLink() {
+  let v = ''; return h('div', h('label.field', h('span', 'Paste the link from your sheet’s Connect tab'), h('input', { type: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', oninput: e => { v = e.target.value; } })),
+    h('button.primary', { type: 'button', onclick: () => { const m = readLink(v); if (!m) return toast('That isn’t the whole link. In the sheet, copy it from the cell that says “Connect this phone”.'); location.hash = `#/connect/${encodeURIComponent(m.url)}/${m.key}`; } }, 'Connect'));
+}
 const copy = async (text, done) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { throw new Error('Your browser would not copy it. Press and hold the text to copy it instead.'); } };
 const scriptText = () => SCRIPT.replace('__APP__', location.origin + location.pathname);
 export function driveView() {
   const box = h('div');
-  const draw = () => { if (!db.kept) return box.replaceChildren(h('p', 'This isn’t available in the preview. It works in the installed app.')); if (!db.sync) return box.replaceChildren(h('p', 'Every answer is copied to a private Google Sheet in your own Drive. You can open it like any spreadsheet, and use it to restore everything on a new phone.'), h('p.note', 'It takes about ten minutes, once, on a computer. The script can only open the one sheet you create, not the rest of your Drive.'), h('a.row', { href: '#/drivesetup' }, h('span', 'Show me the steps'), ic('next')));
+  const draw = () => { if (!db.kept) return box.replaceChildren(h('p', 'This isn’t available in the preview. It works in the installed app.')); if (!db.sync) return box.replaceChildren(h('p', 'Every answer is copied to a private Google Sheet in your own Drive. You can open it like any spreadsheet, and use it to restore everything on a new phone.'), h('p.note', 'It takes about ten minutes, once, on a computer. The script can only open the one sheet you create, not the rest of your Drive.'), h('a.row', { href: '#/drivesetup' }, h('span', 'Show me the steps'), ic('next')), h('h2', 'Already have a connect link?'), pasteLink());
     const st = Y.status(); box.replaceChildren(h('p.lead', st.title), h('p' + (st.bad ? '.warn' : '.note'), st.text), h('button.primary', { type: 'button', disabled: Y.busy(), onclick: () => Y.syncNow(true) }, Y.busy() ? 'Syncing…' : 'Sync now'), h('button.quiet.full', { type: 'button', onclick: async () => { const was = db.sync; await Y.disconnect(); draw(); toast('Drive backup turned off on this phone', async () => { await Y.connect(was.url, was.key); }); } }, 'Turn off on this phone'), h('p.note.end', 'Turning it off leaves the sheet and everything in it as it is.')); };
   draw(); Y.watch(draw, box); return sub('Google Drive backup', '#/more', box);
 }
@@ -191,32 +245,34 @@ export function driveSetupView() {
     li('Run it once', h('p', 'Next to Run, check that “setup” is chosen, then press Run. Google asks for permission. Because this is your own script and not a published app, it says the app isn’t verified: choose Advanced, then “Go to Untitled project”, then Allow.')),
     li('Give it an address', h('p', 'Choose Deploy, then New deployment. Next to “Select type”, press the cog and choose Web app. Set “Execute as” to Me and “Who has access” to Anyone, then press Deploy and copy the web app URL.'), h('p.note', '“Anyone” lets your phone reach it without signing in. Requests without your secret key are refused.')),
     li('Paste the address', h('p', 'Back in the sheet, open the Connect tab and paste the URL into the yellow cell.')),
-    li('Connect your phone', h('p', 'On your phone, open the same sheet in Google Sheets, go to the Connect tab and tap “Connect this phone”.'))), h('p.note', 'Keep the sheet private. Anyone who can open its Connect tab can read your diary.'));
+    li('Connect your phone', h('p', 'On your phone, open the same sheet in Google Sheets, go to the Connect tab and tap “Connect this phone”.'), h('p.note', 'On an iPhone, the page that opens will give you a link to paste into the Home Screen app.'))), h('p.note', 'One sheet is for one person’s diary. Two people need a sheet each, or their entries will mix.'), h('p.note', 'Keep the sheet private. Anyone who can open its Connect tab can read your diary.'));
 }
 export function connectView(url, key) {
-  const box = h('div', h('p', 'Checking the connection…')); history.replaceState(null, '', '#/connect');
+  const link = location.href, box = h('div', h('p', 'Checking the connection…')); history.replaceState(null, '', '#/connect');
+  // On an iPhone the link opens in the browser, which can't reach the Home Screen app's diary.
+  if (url && isIOS && !installed()) return sub('Connect', '#/drive', h('p.lead', 'One more step on iPhone'), h('p', 'Links open in the browser, but your diary is in the Home Screen app. Copy the link, then paste it there.'), h('button.primary', { type: 'button', onclick: () => guard(() => copy(link, 'Link copied')) }, 'Copy the link'), h('ol.steps', h('li', h('p', 'Open Headache diary from your Home Screen.')), h('li', h('p', 'Go to More, then Google Drive backup.')), h('li', h('p', 'Paste the link and tap Connect.'))));
   if (!url) return sub('Connect', '#/drive', h('p', 'Open the Connect tab in your Google Sheet and tap the link there.'));
   Y.connect(url, key, n => box.replaceChildren(h('p', n))).then(r => { applyTheme(); box.replaceChildren(h('p.lead', 'Connected'), h('p', `${r.pulled ? `${plural(r.pulled, 'record')} brought in from your sheet. ` : ''}${r.pushed ? `${plural(r.pushed, 'record')} copied to your sheet.` : ''}`), h('p', 'From now on, each answer is copied automatically when you have signal.'), h('a.row', { href: '#/today' }, h('span', 'Go to today'), ic('next'))); }).catch(e => box.replaceChildren(h('p.lead', 'Not connected'), h('p.warn', e.message), h('a.row', { href: '#/drivesetup' }, h('span', 'Check the steps'), ic('next'))));
   return sub('Connect', '#/drive', box);
 }
 // ---------- More
-export const moreView = () => page('more', 'More', h('h2', 'Your data'), [['#/drive', 'Google Drive backup', db.sync ? Y.shortStatus() : 'Not set up'], ['#/export', 'Export', 'Excel, CSV or clinic diary'], ['#/backup', 'Backup file', db.lastBackup ? `Saved ${relDay(ukParts(db.lastBackup).date)}` : ''], ['#/clue', 'Import from Clue', 'Period days']].map(link), h('h2', 'Your questions'), [['#/meds', 'Medicines', `${db.settings.meds.filter(m => !m.off).length} listed`], ['#/use', 'Medication use', ''], ['#/questions', 'What to ask each day', ''], ['#/midas', 'MIDAS starting score', db.settings.midasBase ? 'Done' : 'Not done']].map(link), h('h2', 'Appearance'),
+export const moreView = () => page('more', 'More', h('h2', 'Your data'), [['#/drive', 'Google Drive backup', db.sync ? Y.shortStatus() : 'Not set up'], ['#/export', 'Export', 'Excel, CSV or clinic diary'], ['#/backup', 'Backup file', db.lastBackup ? `Saved ${relDay(ukParts(db.lastBackup).date)}` : ''], ['#/clue', 'Import from Clue', 'Period days']].map(link), h('h2', 'Your questions'), [['#/meds', 'Medicines', `${db.settings.meds.filter(m => !m.off).length} listed`], ['#/use', 'Medication use', ''], ['#/questions', 'What to ask each day', ''], ['#/weather', 'Weather', Wx.places().at(-1)?.name || 'Not set up'], ['#/midas', 'MIDAS starting score', db.settings.midasBase ? 'Done' : 'Not done']].map(link), h('h2', 'Appearance'),
   choice([['dim', 'Dim'], ['day', 'Light'], ['auto', 'Match phone']], db.settings.theme, v => { db.settings.theme = v || 'dim'; saveSettings(); applyTheme(); refresh(); }, { cls: 'row' }), h('p.note', 'Dim is easiest on the eyes during an attack.'), h('p.note.end', 'This diary records and summarises what you enter. It doesn’t diagnose or give medical advice.'));
 const link = ([u, l, v]) => h('a.row', { href: u }, h('span', l), v && h('em', v), ic('next'));
 export function applyTheme() { const t = db.settings.theme, dark = t === 'dim' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dim' : 'day'; document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#2d2429' : '#f3e6e5'); }
 const busy = async (b, f) => { const l = b.textContent; b.disabled = true; b.textContent = 'Working…'; await guard(f); b.disabled = false; b.textContent = l; };
 export function exportView() {
   const stamp = today(), years = X.diaryYears(); let y = years[0]; const has = db.days.size > 0;
-  const pair = (make, name) => h('div.pair', h('button.primary', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => { await download(await make(), name()); toast(`${name()} saved to your downloads`); }) }, 'Download'), navigator.canShare && h('button.quiet', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => share(await make(), name())) }, 'Share'));
+  const pair = (make, name) => h('div.pair', h('button.primary', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => { if (await download(await make(), name()) === 'saved') toast(`${name()} saved to your downloads`); }) }, isIOS ? 'Save or share' : 'Download'), !isIOS && navigator.canShare && h('button.quiet', { type: 'button', disabled: !has, onclick: e => busy(e.currentTarget, async () => share(await make(), name())) }, 'Share'));
   return sub('Export', '#/more', !has && h('p', 'There is nothing to export yet.'), h('h2', 'Excel workbook'), h('p.note', 'Daily answers, monthly totals, attacks, medicines and MIDAS, each on its own sheet.'), pair(X.excel, () => `Headache diary ${stamp}.xlsx`), h('h2', 'CSV file'), h('p.note', 'One row for each day.'), pair(async () => X.csv(), () => `Headache diary ${stamp}.csv`),
     h('h2', 'Clinic diary'), db.template && years.length ? [h('p.note', 'Your clinic’s own form, filled in: M or H, the worst pain score, X for painkillers and P for the first day of your period.'), h('label.select', h('span', 'Year'), h('select', { onchange: e => { y = e.target.value; } }, years.map(v => h('option', { value: v }, v)))), pair(() => X.clinicDiary(y), () => `Headache diary for clinic ${y}.docx`)] : h('p.note', 'Load your setup file first. It contains the clinic’s form.'));
 }
 const pickFile = (accept, f) => h('label.primary.file', h('span', 'Choose a file'), h('input', { type: 'file', accept, onchange: async e => { const x = e.target.files[0]; e.target.value = ''; if (x) await guard(() => f(x)); } }));
 export function backupView() {
   const out = h('div'); return sub('Backup file', '#/more', h('h2', 'Save a backup'), h('p.note', 'One file with everything: your days, attacks, medicines and settings. Keep it somewhere other than this phone.'),
-    h('div.pair', ...[['Download', download, 'primary'], navigator.canShare && ['Share', share, 'quiet']].filter(Boolean).map(([l, f, c]) => h('button.' + c, { type: 'button', onclick: e => busy(e.currentTarget, async () => { await f(X.backupBlob(), `headache-diary-backup-${today()}.json`); await setLastBackup(); toast('Backup saved'); }) }, l))),
+    h('div.pair', ...[[isIOS ? 'Save or share' : 'Download', download, 'primary'], !isIOS && navigator.canShare && ['Share', share, 'quiet']].filter(Boolean).map(([l, f, c]) => h('button.' + c, { type: 'button', onclick: e => busy(e.currentTarget, async () => { const r = await f(X.backupBlob(), `headache-diary-backup-${today()}.json`); if (r === 'cancelled') return; await setLastBackup(); if (r !== 'waiting') toast('Backup saved'); }) }, l))),
     h('h2', 'Load a backup or imported history'), h('p.note', 'This adds to what is here. If a day is in both, the version changed most recently is kept, and imported N1 days never replace your own answers.'),
-    pickFile('.json,application/json', async f => { const o = readFile(await f.text()), ds = o.days.map(d => d.date).sort(); out.replaceChildren(h('div.open', h('p', h('b', `${plural(o.days.length, 'day')} found`), ds.length ? `, ${fmtDay(ds[0], { short: true, year: true })} to ${fmtDay(ds.at(-1), { short: true, year: true })}.` : '.'), h('button', { type: 'button', onclick: () => guard(async () => { const r = await merge(o); applyTheme(); out.replaceChildren(h('p', `Done. ${plural(r.added, 'day')} added${r.changed ? ` and ${r.changed} updated` : ''}.`), h('a.row', { href: '#/calendar' }, h('span', 'See your calendar'), ic('next'))); }) }, 'Add them'))); }), out);
+    pickFile('.json,application/json', async f => { const o = readFile(await f.text()), ds = o.days.map(d => d.date).sort(); out.replaceChildren(h('div.open', h('p', h('b', `${plural(o.days.length, 'day')} found`), ds.length ? `, ${fmtDay(ds[0], { short: true, year: true })} to ${fmtDay(ds.at(-1), { short: true, year: true })}.` : '.'), h('button', { type: 'button', onclick: () => guard(async () => { const r = await merge(o); applyTheme(); Wx.update(() => {}).then(() => {}); out.replaceChildren(h('p', `Done. ${plural(r.added, 'day')} added${r.changed ? ` and ${r.changed} updated` : ''}.`), h('a.row', { href: '#/calendar' }, h('span', 'See your calendar'), ic('next'))); }) }, 'Add them'))); }), out);
 }
 export function clueView() {
   const out = h('div'); return sub('Import from Clue', '#/more', h('p', 'Download your data from Clue’s settings, then choose that file here. It can be the .zip or the .json inside it.'), h('p.note', 'Only period days are read. Spotting is ignored, and any day you have answered yourself stays as it is.'),

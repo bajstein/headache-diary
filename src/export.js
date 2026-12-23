@@ -1,5 +1,6 @@
 import { db, backup } from './store.js';
 import * as M from './model.js';
+import { METRICS } from './weather.js';
 import { utcOf, DOW, dow, ukParts, pad, addMonths, today, HOUR, daysInMonth, fmtMonth, MONTHS } from './time.js';
 
 const KIND = { M: 'Migraine', H: 'Background headache', N: 'No pain' };
@@ -20,6 +21,8 @@ export function dailyColumns() {
   ];
   for (const g of M.GROUPS) for (const i of g.items) c.push([i.label && g.id !== 'signs' ? (i.id === 'foods' ? 'Foods noted' : i.label) : 'Early warning signs', i.multi ? 26 : 12, (d, r) => optLabel(i, r.x?.[g.id]?.[i.id])]);
   c.push(['Note', 40, (d, r) => r.note || ''], ['Source', 10, (d, r) => r.src === 'n1' ? 'N1 report' : 'This app']);
+  // Weather stays at the end, so that adding it never shifts the columns already in a Google Sheet.
+  if (db.settings.places?.length) { for (const m of METRICS) c.push([`${m.name} (${m.unit.trim()})`, 13, d => db.weather[d]?.v[m.i] ?? '']); c.push(['Weather for', 16, d => db.weather[d]?.n || '']); }
   return c;
 }
 const dailyDates = () => { const s = new Set([...db.days.keys()].filter(d => M.kindOf(db, d) != null || db.days.get(d).period != null)); for (const a of M.liveAttacks(db)) for (let ms = a.start; ms < M.effEnd(a); ms += 24 * HOUR) s.add(ukParts(ms).date); return [...s].sort(); };
@@ -71,7 +74,7 @@ export async function excel() {
   if (appDays.length) { const ends = new Set([today()]); for (let m = appDays[0].slice(0, 7); m < today().slice(0, 7); m = addMonths(m, 1)) ends.add(`${m}-${pad(daysInMonth(m))}`); for (const e of [...ends].sort()) { const s = M.midas(db, e); rows.push([new Date(utcOf(e)), 'Worked out from daily answers', ...s.q, s.score, s.grade, s.painDays, s.avg == null ? null : Math.round(s.avg * 10) / 10, s.tracked, s.unanswered]); } }
   sheet('MIDAS', [['90 days ending', 12], ['From', 28], ['1 Work missed', 9], ['2 Work halved', 9], ['3 Housework missed', 11], ['4 Housework halved', 11], ['5 Social missed', 9], ['Score', 8], ['Grade', 8], ['A Headache days', 10], ['B Average pain', 9], ['Days recorded in the app', 11], ['Pain days with an answer skipped', 13]], rows, [1]);
   const k = wb.addWorksheet('Notes'); k.getColumn(1).width = 100;
-  ['Blank cells mean not answered. They never mean "no" or zero.', 'Times are UK time (GMT or BST), to the hour.', 'Severity: mild is 1-3, moderate is 4-6, severe is 7-10. Days from the N1 report only have the severity, not a 0-10 score.', 'Medicine for days from the N1 report is only known by month, so it appears on "Medicines by month" and not on "Daily".', 'Triptan day and painkiller day are 1 if any was taken that day, for any reason. Triptans are not included in painkiller days.', '"Medication use" counts days, not doses, over the 7 or 30 days ending on that date. Counts are too low if some of those days are not filled in.', 'Time lost: a full day if work or housework was missed, half a day if either was cut by half or more or a social event was missed.', 'MIDAS adds the five scored answers over the 90 days ending on that date. A total built from fewer than 90 recorded days will read low.'].forEach(t => { const r = k.addRow([t]); r.alignment = { wrapText: true, vertical: 'top' }; });
+  ['Blank cells mean not answered. They never mean "no" or zero.', 'Times are UK time (GMT or BST), to the hour.', 'Severity: mild is 1-3, moderate is 4-6, severe is 7-10. Days from the N1 report only have the severity, not a 0-10 score.', 'Medicine for days from the N1 report is only known by month, so it appears on "Medicines by month" and not on "Daily".', 'Triptan day and painkiller day are 1 if any was taken that day, for any reason. Triptans are not included in painkiller days.', '"Medication use" counts days, not doses, over the 7 or 30 days ending on that date. Counts are too low if some of those days are not filled in.', 'Time lost: a full day if work or housework was missed, half a day if either was cut by half or more or a social event was missed.', 'Weather is from Open-Meteo.com (CC BY 4.0), as daily figures worked out from hourly ones for the town shown.', 'MIDAS adds the five scored answers over the 90 days ending on that date. A total built from fewer than 90 recorded days will read low.'].forEach(t => { const r = k.addRow([t]); r.alignment = { wrapText: true, vertical: 'top' }; });
   return new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 

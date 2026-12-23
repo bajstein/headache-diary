@@ -6,8 +6,8 @@ export const DEFAULT_MEDS = [
   { id: 'ibuprofen', label: 'Ibuprofen', role: 'acute', cls: 'simple', usual: 2 },
   { id: 'aspirin', label: 'Aspirin', role: 'acute', cls: 'simple', usual: 2 },
 ];
-const defaults = () => ({ meds: DEFAULT_MEDS.map(m => ({ ...m })), groups: { sleep: true, mood: true, food: true, signs: true }, period: true, theme: 'dim', midasBase: null, limits: null });
-export const db = { days: new Map(), attacks: new Map(), n1months: [], settings: defaults(), template: null, kept: false, sync: null, dirty: new Set(), lastBackup: null };
+const defaults = () => ({ meds: DEFAULT_MEDS.map(m => ({ ...m })), groups: { sleep: true, mood: true, food: true, signs: true }, period: true, theme: 'dim', midasBase: null, limits: null, places: [], useLocation: false });
+export const db = { days: new Map(), attacks: new Map(), n1months: [], settings: defaults(), template: null, kept: false, sync: null, dirty: new Set(), lastBackup: null, weather: {}, locChecked: null };
 export const hooks = { changed: () => {} };
 let idb = null;
 
@@ -33,16 +33,18 @@ export async function load() {
     if (globalThis.__PREVIEW__) return;
     idb = await open(); db.kept = true;
     const t = idb.transaction(['days', 'attacks', 'meta']);
-    const meta = k => req(t.objectStore('meta').get(k)), [days, attacks, settings, n1, tpl, sync, dirty, lastBackup] = await Promise.all([req(t.objectStore('days').getAll()), req(t.objectStore('attacks').getAll()), req(t.objectStore('meta').get('settings')), req(t.objectStore('meta').get('n1months')), req(t.objectStore('meta').get('template')), meta('sync'), meta('dirty'), meta('lastBackup')]);
+    const meta = k => req(t.objectStore('meta').get(k)), [days, attacks, settings, n1, tpl, sync, dirty, lastBackup, weather, locChecked] = await Promise.all([req(t.objectStore('days').getAll()), req(t.objectStore('attacks').getAll()), req(t.objectStore('meta').get('settings')), req(t.objectStore('meta').get('n1months')), req(t.objectStore('meta').get('template')), meta('sync'), meta('dirty'), meta('lastBackup'), meta('weather'), meta('locChecked')]);
     days.forEach(d => db.days.set(d.date, d)); attacks.forEach(a => db.attacks.set(a.id, a));
     if (settings) db.settings = { ...defaults(), ...settings, groups: { ...defaults().groups, ...settings.groups } };
-    db.n1months = n1 || []; db.template = tpl || null; db.sync = sync || null; db.dirty = new Set(dirty || []); db.lastBackup = lastBackup || null;
+    db.n1months = n1 || []; db.template = tpl || null; db.sync = sync || null; db.dirty = new Set(dirty || []); db.lastBackup = lastBackup || null; db.weather = weather || {}; db.locChecked = locChecked || null;
     navigator.storage?.persist?.().catch(() => {});
   } catch (e) { idb = null; db.kept = false; }
 }
 export const saveDay = r => { r.updated = Date.now(); db.days.set(r.date, r); return run(['days'], t => t.objectStore('days').put(r), ['d:' + r.date]); };
 // An emptied day is kept as a blank, so that the change reaches your other devices too.
 export const clearDay = d => saveDay({ date: d, src: 'app', pain: null });
+// Something shown beside these days changed (such as their weather), so their line in the Google Sheet needs refreshing.
+export const touchDays = ds => run([], () => {}, ds.filter(d => db.days.has(d)).map(d => 'd:' + d));
 export const saveAttack = a => {
   const old = db.attacks.get(a.id); a.updated = Date.now(); db.attacks.set(a.id, a);
   const near = [...db.days.keys()].filter(d => [old, a].some(x => x && M.covers(x, d))).map(d => 'd:' + d);
@@ -50,7 +52,7 @@ export const saveAttack = a => {
 };
 export const saveSettings = () => { db.settings.updated = Date.now(); return run([], t => t.objectStore('meta').put(db.settings, 'settings'), ['s']); };
 
-export const backup = () => ({ app: NAME, version: 1, contains: 'backup', savedAt: new Date().toISOString(), days: [...db.days.values()], attacks: [...db.attacks.values()], n1months: db.n1months, settings: db.settings, template: db.template });
+export const backup = () => ({ app: NAME, version: 1, contains: 'backup', savedAt: new Date().toISOString(), days: [...db.days.values()], attacks: [...db.attacks.values()], n1months: db.n1months, settings: db.settings, weather: db.weather, template: db.template });
 
 export function readFile(text) {
   let o; try { o = JSON.parse(text); } catch { throw new Error("That file isn't a diary backup. Choose the .json file you saved from this app."); }
@@ -70,10 +72,11 @@ export async function merge(o, remote) {
   for (const m of o.n1months || []) { const cur = months.get(m.month); if (remote ? !cur || (m.updated || 1) > (cur.updated || 1) : plain(cur) !== plain(m)) { months.set(m.month, remote || !cur ? m : { ...m, updated: now }); ids.push('n:' + m.month); } }
   db.n1months = [...months.values()].sort((a, b) => a.month < b.month ? -1 : 1);
   if (o.settings && (!remote || (o.settings.updated || 0) > (db.settings.updated || 0))) { const theme = db.settings.theme; db.settings = { ...db.settings, ...o.settings, groups: { ...db.settings.groups, ...o.settings.groups }, updated: remote ? o.settings.updated : now }; if (remote && db.sync?.joined) db.settings.theme = theme; delete db.settings.lastBackup; ids.push('s'); }
+  if (o.weather && !remote) { db.weather = { ...o.weather, ...db.weather }; }
   if (o.template && o.template !== db.template) { db.template = o.template; ids.push('t'); }
   await run(['days', 'attacks'], t => {
     days.forEach(r => t.objectStore('days').put(r)); attacks.forEach(a => t.objectStore('attacks').put(a));
-    const m = t.objectStore('meta'); m.put(db.settings, 'settings'); m.put(db.n1months, 'n1months'); if (db.template) m.put(db.template, 'template');
+    const m = t.objectStore('meta'); m.put(db.settings, 'settings'); m.put(db.n1months, 'n1months'); m.put(db.weather, 'weather'); if (db.template) m.put(db.template, 'template');
   }, remote ? [] : ids);
   return { added, changed, attacks: attacks.length, total: ids.length };
 }

@@ -229,6 +229,28 @@ export function factorTable(db) {
   tested.forEach((r, i) => r.stands = i <= cut);
   return rows;
 }
+// ---- weather ----
+const phi = z => { const t = 1 / (1 + 0.2316419 * z), d = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI); return d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); }; // upper tail
+export function rankTest(a, b) { // Mann-Whitney, normal approximation with ties
+  const all = [...a.map(x => [x, 1]), ...b.map(x => [x, 0])].sort((x, y) => x[0] - y[0]), n = all.length, n1 = a.length, n2 = b.length; let r = 0, tie = 0;
+  for (let i = 0; i < n;) { let j = i; while (j < n && all[j][0] === all[i][0]) j++; const avg = (i + j + 1) / 2, t = j - i; tie += t ** 3 - t; for (let k = i; k < j; k++) if (all[k][1]) r += avg; i = j; }
+  const u = r - n1 * (n1 + 1) / 2, sd = Math.sqrt(n1 * n2 / 12 * (n + 1 - tie / (n * (n - 1)))), z = sd ? (u - n1 * n2 / 2) / sd : 0;
+  return { z, p: Math.min(1, 2 * phi(Math.abs(z))) };
+}
+export const MIN_WEATHER = 60;
+// For each reading: how often a migraine started that same day when it was low, middling or high.
+export function weatherTable(db, metrics) {
+  const rows = [];
+  for (const d of [...db.days.keys()].sort()) { const p = kindOf(db, addDays(d, -1)), k = kindOf(db, d), w = db.weather[d]; if (k && p && p !== 'M' && w) rows.push([w.v, k === 'M']); }
+  const hits = rows.filter(r => r[1]).length; if (rows.length < MIN_WEATHER || hits < 10 || rows.length - hits < 10) return { n: rows.length, hits, items: [] };
+  const items = metrics.map(m => {
+    const v = rows.map(r => [r[0][m.i], r[1]]).sort((a, b) => a[0] - b[0]), lo = v[Math.floor(v.length / 3)][0], hi = v[Math.floor(v.length * 2 / 3)][0], g = [[0, 0], [0, 0], [0, 0]];
+    for (const [x, h] of v) { const i = x < lo ? 0 : x < hi ? 1 : 2; g[i][1]++; if (h) g[i][0]++; }
+    return { ...m, lo, hi, groups: g.map(([h, n]) => ({ h, n, share: n ? h / n : 0 })), ...rankTest(v.filter(x => x[1]).map(x => x[0]), v.filter(x => !x[1]).map(x => x[0])) };
+  });
+  const s = [...items].sort((a, b) => a.p - b.p); let cut = -1; s.forEach((r, i) => { if (r.p <= 0.05 * (i + 1) / s.length) cut = i; }); s.forEach((r, i) => { r.stands = i <= cut; });
+  return { n: rows.length, hits, items: s };
+}
 export function severityFor(r) { return r?.src === 'n1' && r.band ? r.band : bandOf(r?.worst); }
 export { dow };
 
