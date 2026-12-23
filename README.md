@@ -4,6 +4,38 @@ A private daily headache and migraine diary that runs in the browser and can be 
 
 **This repository holds the app's code only.** Diary entries stay on the phone, with an optional backup to a Google Sheet that you own. Please don't add backups, exports or setup files here, because this repository is public.
 
+## Put it on your phone
+
+Open **https://bajstein.github.io/headache-diary/** on the phone, then follow the steps for your type of phone.
+
+### iPhone
+
+1. In Chrome, tap the **Share** button (a square with an arrow pointing up) at the right-hand end of the address bar. In Safari, it's at the bottom of the screen, or inside the **…** menu on newer versions.
+2. Scroll down the list and tap **Add to Home Screen**. If it isn't there, look under **More** or **Edit Actions**, or open the page in Safari and try again.
+3. If you see **Open as Web App**, leave it switched on. Tap **Add**.
+4. Open the diary from its new Home Screen icon, and always use it from there.
+
+> **Add it to the Home Screen before you enter anything.** On an iPhone, the Home Screen app keeps its own separate diary. Anything entered in the browser tab won't be in it.
+
+### Android
+
+1. In Chrome, tap the **three dots** at the top right of the screen.
+2. Tap **Add to Home screen**, then **Install**. Some phones just say **Install app**.
+3. Open the diary from its icon.
+
+Anything you've already entered in Chrome will be there too.
+
+### The first time you open it
+
+- **Bringing in an earlier diary:** copy your backup or setup file to the phone, then go to **More**, then **Backup file**, and choose it.
+- **Medicines and limits:** go to **More**, then **Medicines**, to list what you take. The medication limits are under **More**, then **Medication use**.
+- **Weather:** go to **More**, then **Weather**, and add your town.
+- **Backing up:** go to **More**, then **Google Drive backup**, and follow the steps. On an iPhone, the sheet's "Connect this phone" link opens in the browser, so copy the link it gives you and paste it into the Home Screen app.
+
+### Updates
+
+When there's a new version, the app offers a **Restart** button the next time you open it with signal. Your entries aren't affected.
+
 ## What's here
 
 | Folder | What it is |
