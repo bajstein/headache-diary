@@ -1,5 +1,6 @@
 // Everything is kept in memory and written to the phone's own database on each change.
 import * as M from './model.js';
+import { clean, combineMeds, renameMeds, alike } from './check.js';
 const NAME = 'headache-diary';
 export const DEFAULT_MEDS = [
   { id: 'paracetamol', label: 'Paracetamol', role: 'acute', cls: 'simple', usual: 2 },
@@ -58,12 +59,41 @@ export function readFile(text) {
   let o; try { o = JSON.parse(text); } catch { throw new Error("That file isn't a diary backup. Choose the .json file you saved from this app."); }
   if (o?.app !== NAME || !Array.isArray(o.days)) throw new Error("That file isn't a diary backup. Choose the .json file you saved from this app.");
   if (o.version > 1) throw new Error('That backup was made by a newer version of the app. Update the app first.');
-  if (o.days.some(d => !/^\d{4}-\d\d-\d\d$/.test(d?.date))) throw new Error('That backup is damaged: some of its dates are not readable. Nothing was changed.');
-  return o;
+  return clean(o);
+}
+// Works out what loading a checked file would do, without changing anything.
+export function review(o) {
+  const issues = [...(o.issues || [])], known = [...db.settings.meds, ...(o.settings?.meds || [])], extra = new Map(), byName = new Map();
+  for (const r of o.days) if (r.src !== 'n1') for (const [k, role] of [['acute', 'acute'], ['prev', 'preventive']]) for (const id of Object.keys(r[k] || {})) {
+    if (known.some(m => m.id === id) || extra.has(id) || byName.has(id)) continue;
+    const m = known.find(x => [x.id, x.label].some(s => String(s).toLowerCase() === id.toLowerCase()));
+    if (m) byName.set(id, m.id); else extra.set(id, { id, label: id[0].toUpperCase() + id.slice(1), role, cls: 'other', usual: 1 });
+  }
+  if (extra.size) issues.push({ text: `Not in the medicine list, so added without a type: ${[...extra.values()].map(m => m.label).join(', ')}. They won’t count towards your limits until you set one in Medicines`, where: [] });
+  const meds = combineMeds(db.settings.meds, [...(o.settings?.meds || []), ...extra.values()], DEFAULT_MEDS), same = new Map([...byName].map(([a, b]) => [a, meds.same.get(b) || b]).concat([...meds.same]));
+  meds.notes.forEach(text => issues.push({ text, where: [] }));
+  const out = { ...o, issues, days: [], attacks: [], added: 0, changed: 0, already: 0, kept: [], newMeds: meds.list.filter(m => !db.settings.meds.some(x => x.id === m.id)).map(m => m.label) };
+  for (const x of o.days) {
+    const r = renameMeds(x, same), cur = db.days.get(r.date);
+    if (!cur) { out.added++; out.days.push(r); } else if (alike(cur, r)) out.already++; else if (M.rank(r) > M.rank(cur)) { out.changed++; out.days.push(r); } else out.kept.push(r.date);
+  }
+  // The same attack can arrive under a different id, so the times are compared too.
+  const times = a => `${a.start}/${a.end}`, seen = new Map(M.liveAttacks(db).map(a => [times(a), a.id])); out.sameAttacks = 0;
+  for (const a of o.attacks || []) {
+    const cur = db.attacks.get(a.id), twin = !a.deleted && seen.get(times(a));
+    if (cur ? alike(cur, a) || (a.updated || 0) <= (cur.updated || 0) : twin && twin !== a.id) { out.sameAttacks++; continue; }
+    out.attacks.push(a); if (!a.deleted) seen.set(times(a), a.id);
+  }
+  out.settings = { ...db.settings, ...o.settings, groups: { ...db.settings.groups, ...o.settings?.groups }, meds: meds.list }; delete out.settings.lastBackup;
+  if (alike(out.settings, db.settings)) delete out.settings;
+  const months = new Map(db.n1months.map(m => [m.month, m])); out.n1months = (o.n1months || []).filter(m => !months.has(m.month) || !alike(months.get(m.month), m));
+  out.nothing = !out.days.length && !out.attacks.length && !out.settings && !out.n1months.length && !(o.template && o.template !== db.template) && !Object.keys(o.weather || {}).some(d => !db.weather[d]);
+  return out;
 }
 // Merge keeps whichever copy of a day or attack was changed last. Imported history never replaces your own entries.
-// From a file, everything taken in is also queued for Google Drive. From Google Drive (remote), it isn't.
+// From a file, it's compared with the diary first (see review), and everything taken in is also queued for Google Drive. From Google Drive (remote), neither happens.
 export async function merge(o, remote) {
+  if (!remote) o = review(o);
   let added = 0, changed = 0; const now = Date.now(), days = [], attacks = [], ids = [];
   for (const r of o.days || []) { const cur = db.days.get(r.date); if (!cur) { added++; days.push(r); } else if (M.rank(r) > M.rank(cur)) { changed++; days.push(r); } }
   for (const a of o.attacks || []) { const cur = db.attacks.get(a.id); if (!cur || (a.updated || 0) > (cur.updated || 0)) attacks.push(a); }
