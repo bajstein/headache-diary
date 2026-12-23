@@ -48,10 +48,6 @@ When there's a new version, the app offers a **Restart** button the next time yo
 
 If you add a town, the app fetches daily weather from [Open-Meteo](https://open-meteo.com/) (data under CC BY 4.0). It sends a rough position and dates, and nothing about your health. Using the phone's location is optional and off by default.
 
-## Turning on the web page
-
-Go to Settings, then Pages. Under "Build and deployment", choose "Deploy from a branch", then branch `main` and folder `/docs`, and save.
-
 ## Building it yourself
 
 ```
@@ -63,7 +59,7 @@ This rebuilds `docs/` from `src/`.
 
 ## Not medical advice
 
-The diary records and summarises what you enter. It doesn't diagnose, and its medication limits can be changed to match what your clinic advises. The migraine suggestion follows the ICHD-3 criteria.
+The diary records and summarises what you enter. It doesn't diagnose, and its medication limits can be changed to match what your doctor advises. The migraine suggestion follows the ICHD-3 criteria.
 
 ## Licences
 
