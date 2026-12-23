@@ -1,4 +1,4 @@
-# Headache diary
+# Headache & Migraine Diary
 
 A private daily headache and migraine diary that runs in the browser and can be added to a phone's home screen. It works without signal. This app was built as a free replacement for the discontinued N1-Headache app by Curelator. It is able to be provided free as the database is stored locally on your device, and not on a server that incurs cost. The local database can be backed up using Google Drive via the app, or manually backed up.
 
