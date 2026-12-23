@@ -1,6 +1,6 @@
 # Headache diary
 
-A private daily headache and migraine diary that runs in the browser and can be added to a phone's home screen. It works without signal.
+A private daily headache and migraine diary that runs in the browser and can be added to a phone's home screen. It works without signal. This app was built as a replacement for the discontinued N1-Headache app by Curelator.
 
 **This repository holds the app's code only.** Diary entries stay on the phone, with an optional backup to a Google Sheet that you own. Please don't add backups, exports or setup files here, because this repository is public.
 
@@ -27,7 +27,8 @@ Anything you've already entered in Chrome will be there too.
 
 ### The first time you open it
 
-- **Bringing in an earlier diary:** copy your backup or setup file to the phone, then go to **More**, then **Backup file**, and choose it. If your records are in Excel, see [Bringing in your own records](#bringing-in-your-own-records).
+- **Bringing in an earlier diary:** the app uses .json format to import and then store your data. You may need to convert your existing data into .json format first. To do this, see [Bringing in your own records](#bringing-in-your-own-records).
+- **Importing the .json file** Once you have your .json setup file created (including backups created by the app), copy it to the phone you want to use (or to a cloud provider you can access from your phone), then in the app, go to **More**, then **Backup file**, and select the .json file. 
 - **Medicines and limits:** go to **More**, then **Medicines**, to list what you take. The medication limits are under **More**, then **Medication use**.
 - **Weather:** go to **More**, then **Weather**, and add your town.
 - **Backing up:** go to **More**, then **Google Drive backup**, and follow the steps. On an iPhone, the sheet's "Connect this phone" link opens in the browser, so copy the link it gives you and paste it into the Home Screen app.
@@ -40,7 +41,7 @@ When there's a new version, the app offers a **Restart** button the next time yo
 
 If you've kept a diary in Excel or something similar, you can load it into the app. The app can't read a spreadsheet directly, so the records first have to be turned into a JSON file, which is a plain text file with a fixed layout. You can:
 
-- [ask an AI assistant to convert it](#converting-with-an-ai-assistant), which suits most spreadsheets, or
+- [ask an AI assistant to convert it](#converting-with-an-ai-assistant), which suits most spreadsheets and even some PDF files, or
 - [convert it yourself with an Excel formula](#converting-it-yourself-in-excel), which keeps your records on your computer.
 
 Both use the layout described in [The JSON file](#the-json-file).
@@ -60,29 +61,22 @@ This sends your health records to whichever AI service you use, so check that yo
 3. Add this request:
 
 ```text
-Convert my headache spreadsheet into one JSON file for the Headache diary app,
-following the format I've pasted.
+Convert my headache diary [SPREADSHEET or PDF] file(s) into one JSON file for the Headache diary app, following the format I've pasted.
 
-Before converting, show me how you will map each of my columns and values, and
-ask me about anything unclear. In particular, ask:
+Before converting, show me how you will map each of my columns and values, and ask me about anything unclear. In particular, ask:
 - whether dates are day/month or month/day, if you can't tell
 - whether days with no entry were pain-free or just not recorded
 - how to turn words such as "mild" or "severe" into 0-10 scores
 - which class each medicine belongs to, if you aren't sure
 
 Rules:
-- Use only the field names and codes in the format. Never invent a value.
-  If something is missing or unclear, leave that field out.
-- Use one entry per date. If a date has several rows, combine them: the highest
-  worst score, the total of each medicine, and all the notes.
+- Use only the field names and codes in the format. Never invent a value. If something is missing or unclear, leave that field out.
+- Use one entry per date. If a date has several rows, combine them: the highest worst score, the total of each medicine, and all the notes.
 - Put anything useful that has no matching field in that day's "note".
 - Convert with a script, not by hand, so that no rows are missed.
-- Check that the result is valid JSON, that no date is repeated or in the
-  future, and that every medicine used is listed in settings.meds.
+- Check that the result is valid JSON, that no date is repeated or in the future, and that every medicine used is listed in settings.meds.
 
-Give me the result as a file called my-diary-setup.json. Then tell me the number
-of rows read, days written, migraine days, background headache days and
-pain-free days, the first and last dates, and anything you left out.
+Give me the result as a file called my-diary-setup.json. Then tell me the number of rows read, days written, migraine days, background headache days and pain-free days, the first and last dates, and anything you left out.
 ```
 
 4. Compare those totals with your spreadsheet, and check a few days yourself. AI assistants can make mistakes.
